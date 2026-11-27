@@ -292,7 +292,7 @@ public struct AgentRunner: Sendable {
             let system = sections.map(\.text).joined(separator: "\n\n")
             let trimmed = TranscriptBuilder.trim(transcript, budgetChars: transcriptBudgetChars)
             if let trace {
-                trace.setPrompt(
+                let snapshotID = trace.appendPromptSnapshot(
                     sections: sections.map {
                         TraceSection(
                             id: $0.id, title: $0.title, source: $0.source,
@@ -321,7 +321,10 @@ public struct AgentRunner: Sendable {
                 trace.step(TraceStep(
                     name: "组装提示词",
                     detail: "system \(sections.count) 段 · 消息 \(trimmed.count) 条",
-                    meta: ["段": sections.map(\.title).joined(separator: "、")]
+                    meta: [
+                        "段": sections.map(\.title).joined(separator: "、"),
+                        "快照": snapshotID,
+                    ]
                 ))
             }
             let messages = [RequestMessage(role: .system, content: system)] + trimmed.map(RequestMessage.init)

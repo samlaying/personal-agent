@@ -352,9 +352,22 @@ struct TraceView: View {
         case .prompt:
             VStack(alignment: .leading, spacing: 14) {
                 sideHeader("组装提示词", color: kindColor(.prompt))
-                promptDocument(payload)
-                if !payload.messages.isEmpty {
-                    messageDocument(payload)
+                // 每次组装各有一份快照；旧轨迹没有快照时退回最终状态。
+                let snapshot = step.meta["快照"].flatMap { id in
+                    payload.promptSnapshots?.first { $0.id == id }
+                }
+                if let snapshot {
+                    HStack(spacing: 8) {
+                        Text("快照 \(snapshot.id)").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        Text("此刻 system \(snapshot.sections.count) 段 · 消息 \(snapshot.messages.count) 条")
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                    promptDocument(sections: snapshot.sections, budget: snapshot.budget)
+                    messageDocument(messages: snapshot.messages)
+                } else {
+                    Text("（旧轨迹只保留了最终状态）").font(.caption).foregroundStyle(.tertiary)
+                    promptDocument(sections: payload.systemSections, budget: payload.budget)
+                    messageDocument(messages: payload.messages)
                 }
             }
         case .model:
@@ -448,16 +461,16 @@ struct TraceView: View {
 
     /// The final system prompt as one document. Every block is clickable and expands into
     /// a provenance card: where it came from and which rule produced it.
-    private func promptDocument(_ payload: TracePayload) -> some View {
+    private func promptDocument(sections: [TraceSection], budget: [String: String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("最终发给模型的提示词（system 完整原文，按注入顺序）")
+                Text("这一刻发给模型的 system 完整原文（按注入顺序）")
                     .font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Text("共 \(payload.systemSections.count) 段 · \(payload.systemSections.reduce(0) { $0 + $1.text.count }) 字")
+                Text("共 \(sections.count) 段 · \(sections.reduce(0) { $0 + $1.text.count }) 字")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(Array(payload.systemSections.enumerated()), id: \.offset) { offset, section in
+            ForEach(Array(sections.enumerated()), id: \.offset) { offset, section in
                 let sid = section.id.isEmpty ? "S\(offset + 1)" : section.id
                 let block = TraceSection(
                     id: sid, title: section.title, source: section.source,
@@ -473,8 +486,8 @@ struct TraceView: View {
                     )
                 }
             }
-            if !payload.budget.isEmpty {
-                Text(payload.budget.map { "\($0.key) \($0.value)" }.sorted().joined(separator: " · "))
+            if !budget.isEmpty {
+                Text(budget.map { "\($0.key) \($0.value)" }.sorted().joined(separator: " · "))
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
             }
@@ -587,16 +600,16 @@ struct TraceView: View {
         return message
     }
 
-    private func messageDocument(_ payload: TracePayload) -> some View {
+    private func messageDocument(messages: [TraceMessage]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("发送的消息序列（裁剪后，按发送顺序）")
+                Text("这一刻的消息序列（裁剪后，按发送顺序）")
                     .font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Text("共 \(payload.messages.count) 条")
+                Text("共 \(messages.count) 条")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(Array(payload.messages.enumerated()), id: \.offset) { offset, messageIn in
+            ForEach(Array(messages.enumerated()), id: \.offset) { offset, messageIn in
                 let message = normalized(messageIn, index: offset)
                 messageBlock(message)
                 if message.id == selectedMessageID {

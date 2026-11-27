@@ -95,6 +95,23 @@ public struct TraceToolCall: Codable, Hashable, Sendable {
     }
 }
 
+/// One assembly state: what the prompt looked like at that moment. A tool loop assembles
+/// the prompt once per round, and every round keeps its own snapshot instead of the last
+/// one overwriting the rest.
+public struct TracePromptSnapshot: Codable, Hashable, Sendable {
+    public var id: String
+    public var sections: [TraceSection]
+    public var messages: [TraceMessage]
+    public var budget: [String: String]
+
+    public init(id: String, sections: [TraceSection], messages: [TraceMessage], budget: [String: String]) {
+        self.id = id
+        self.sections = sections
+        self.messages = messages
+        self.budget = budget
+    }
+}
+
 /// Everything one turn did, serialized into `turn_traces.payload`.
 public struct TracePayload: Codable, Hashable, Sendable {
     public var route: String
@@ -107,11 +124,14 @@ public struct TracePayload: Codable, Hashable, Sendable {
     public var toolNames: [String]
     public var budget: [String: String]
     public var toolCalls: [TraceToolCall]
+    /// One per 组装提示词 step; the last entry mirrors `systemSections`/`messages`.
+    public var promptSnapshots: [TracePromptSnapshot]?
 
     public init(
         route: String, model: String, temperature: Double? = nil, durationMs: Double = 0,
         steps: [TraceStep] = [], systemSections: [TraceSection] = [], messages: [TraceMessage] = [],
-        toolNames: [String] = [], budget: [String: String] = [:], toolCalls: [TraceToolCall] = []
+        toolNames: [String] = [], budget: [String: String] = [:], toolCalls: [TraceToolCall] = [],
+        promptSnapshots: [TracePromptSnapshot]? = []
     ) {
         self.route = route
         self.model = model
@@ -123,6 +143,7 @@ public struct TracePayload: Codable, Hashable, Sendable {
         self.toolNames = toolNames
         self.budget = budget
         self.toolCalls = toolCalls
+        self.promptSnapshots = promptSnapshots
     }
 
     public func encoded() throws -> String {
@@ -178,13 +199,24 @@ public final class TraceRecorder: @unchecked Sendable {
         return value
     }
 
-    /// The final assembly wins: later loop iterations overwrite earlier ones.
-    public func setPrompt(sections: [TraceSection], messages: [TraceMessage], budget: [String: String], toolNames: [String]) {
+    /// Appends one assembly snapshot and returns its id (P1, P2, …). Every round keeps its
+    /// own state so the trace viewer can show the prompt as it looked at that moment.
+    @discardableResult
+    public func appendPromptSnapshot(
+        sections: [TraceSection], messages: [TraceMessage], budget: [String: String], toolNames: [String]
+    ) -> String {
         lock.withLock {
+            if payload.promptSnapshots == nil { payload.promptSnapshots = [] }
+            let id = "P\(payload.promptSnapshots!.count + 1)"
+            payload.promptSnapshots?.append(
+                TracePromptSnapshot(id: id, sections: sections, messages: messages, budget: budget)
+            )
+            // 顶层字段始终是最后一次组装的状态（兼容旧查看路径）。
             payload.systemSections = sections
             payload.messages = messages
             payload.budget = budget
             payload.toolNames = toolNames
+            return id
         }
     }
 

@@ -254,6 +254,17 @@ struct AgentTraceTests {
 
         // Budget block is filled in.
         #expect(payload.budget["预算字符"] != nil)
+
+        // 每次组装各有一份快照：首轮 1 条消息，工具回合后 3 条，互不覆盖。
+        let snapshots = payload.promptSnapshots ?? []
+        #expect(snapshots.count == 2)
+        #expect(snapshots[0].id == "P1")
+        #expect(snapshots[0].messages.count == 1)
+        #expect(snapshots[1].id == "P2")
+        #expect(snapshots[1].messages.count == 3)
+        #expect(payload.steps
+            .filter { $0.name == "组装提示词" }
+            .compactMap { $0.meta["快照"] } == ["P1", "P2"])
     }
 
     @Test func traceWithoutRecorderRunsNormally() async throws {
