@@ -233,6 +233,12 @@ public struct AgentRunner: Sendable {
         let trace = request.trace
 
         if let trace {
+            trace.setInput(request.input)
+            trace.step(TraceStep(
+                name: "用户输入",
+                detail: String(request.input.prefix(300)),
+                meta: ["字数": "\(request.input.count)"]
+            ))
             let seqs = request.history.map(\.seq)
             trace.step(TraceStep(
                 name: "载入历史",
@@ -378,6 +384,12 @@ public struct AgentRunner: Sendable {
             transcript.append(assistant)
 
             if assistant.toolCalls.isEmpty {
+                trace?.setAnswer(assistant.content)
+                trace?.step(TraceStep(
+                    name: "最终回答",
+                    detail: String(assistant.content.prefix(300)),
+                    meta: ["字数": "\(assistant.content.count)"]
+                ))
                 out.yield(.finished(.completed))
                 return
             }

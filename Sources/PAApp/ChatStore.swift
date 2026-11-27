@@ -251,7 +251,8 @@ final class ChatStore {
             let recorder = TraceRecorder(
                 route: "agent",
                 model: agent.model ?? settings.model,
-                temperature: settings.temperature
+                temperature: settings.temperature,
+                input: text
             )
 
             // The runner trims to a character budget anyway; hand it a bounded window.

@@ -229,6 +229,10 @@ struct AgentTraceTests {
 
         let payload = recorder.finish()
         let names = payload.steps.map(\.name)
+        #expect(names.first == "用户输入")
+        #expect(names.last == "最终回答")
+        #expect(payload.answer == "回答完成")
+        #expect(payload.input == "打个招呼")
         #expect(names.contains("载入历史"))
         #expect(names.contains("组装提示词"))
         #expect(names.contains("模型请求 #1"))

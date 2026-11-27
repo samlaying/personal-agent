@@ -223,19 +223,68 @@ struct TraceView: View {
 
     // MARK: Timeline
 
+    /// 把平铺步骤分成：用户输入 / 准备上下文 / Agent 循环每轮 / 最终回答。
+    private func chainGroups(_ steps: [TraceStep]) -> [(header: String?, kind: StepKind?, indices: [Int])] {
+        var groups: [(header: String?, kind: StepKind?, indices: [Int])] = []
+        var round = 0
+        for (index, step) in steps.enumerated() {
+            let k = kind(step)
+            switch k {
+            case .input:
+                groups.append((nil, .input, [index]))
+            case .answer:
+                groups.append((nil, .answer, [index]))
+            case .prompt:
+                round += 1
+                groups.append(("Agent 循环 · 第 \(round) 轮", .prompt, [index]))
+            case .model, .tool:
+                if groups.last?.kind == .prompt || groups.last?.kind == .model || groups.last?.kind == .tool {
+                    groups[groups.count - 1].indices.append(index)
+                } else {
+                    groups.append(("Agent 循环 · 第 \(round + 1) 轮", .model, [index]))
+                }
+            case .context, .summary:
+                if groups.last?.kind == .context || groups.last?.kind == .summary {
+                    groups[groups.count - 1].indices.append(index)
+                } else {
+                    groups.append(("准备上下文", k, [index]))
+                }
+            }
+        }
+        return groups
+    }
+
     private func chain(_ payload: TracePayload, selectedStep: Int?, onTap: @escaping (Int?) -> Void) -> some View {
         let steps = payload.steps
+        let groups = chainGroups(steps)
         return VStack(alignment: .leading, spacing: 0) {
             Text("系统做了什么").font(.system(size: 12, weight: .semibold)).padding(.bottom, 8)
-            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                node(step, selected: index == selectedStep) {
-                    onTap(selectedStep == index ? nil : index)
+            ForEach(Array(groups.enumerated()), id: \.offset) { groupIndex, group in
+                if let header = group.header {
+                    HStack(spacing: 6) {
+                        Text(header)
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.secondary.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.secondary)
+                        Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 1)
+                    }
+                    .padding(.top, groupIndex == 0 ? 0 : 8)
+                    .padding(.bottom, 5)
                 }
-                if index < steps.count - 1 {
-                    Rectangle()
-                        .fill(Color.secondary.opacity(0.3))
-                        .frame(width: 1.5, height: 12)
-                        .padding(.leading, 14)
+                let indent = group.kind == .prompt || group.kind == .model || group.kind == .tool
+                ForEach(group.indices, id: \.self) { index in
+                    node(steps[index], selected: index == selectedStep, indent: indent) {
+                        onTap(selectedStep == index ? nil : index)
+                    }
+                    if index != (group.indices.last ?? 0) {
+                        Rectangle().fill(Color.secondary.opacity(0.3))
+                            .frame(width: 1.5, height: 10)
+                            .padding(.leading, indent ? 26 : 14)
+                    }
+                }
+                if groupIndex < groups.count - 1 {
+                    Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1).padding(.vertical, 4)
                 }
             }
             if steps.isEmpty {
@@ -247,10 +296,12 @@ struct TraceView: View {
     // MARK: 步骤类型与颜色
 
     private enum StepKind {
-        case context, prompt, summary, model, tool
+        case input, context, prompt, summary, model, tool, answer
     }
 
     private func kind(_ step: TraceStep) -> StepKind {
+        if step.name == "用户输入" { return .input }
+        if step.name == "最终回答" { return .answer }
         if step.name.hasPrefix("模型请求") { return .model }
         if step.name.hasPrefix("工具") { return .tool }
         if step.name == "压缩摘要" { return .summary }
@@ -260,25 +311,29 @@ struct TraceView: View {
 
     private func kindColor(_ kind: StepKind) -> Color {
         switch kind {
+        case .input: Color.teal
         case .context: Color.blue
         case .prompt: Color.indigo
         case .summary: Color.purple
         case .model: Color.green
         case .tool: Color.orange
+        case .answer: Color.mint
         }
     }
 
     private func kindName(_ kind: StepKind) -> String {
         switch kind {
+        case .input: "输入"
         case .context: "上下文"
         case .prompt: "提示词"
         case .summary: "摘要"
         case .model: "模型"
         case .tool: "工具"
+        case .answer: "回答"
         }
     }
 
-    private func node(_ step: TraceStep, selected: Bool, onTap: @escaping () -> Void) -> some View {
+    private func node(_ step: TraceStep, selected: Bool, indent: Bool = false, onTap: @escaping () -> Void) -> some View {
         let kind = kind(step)
         let color = kindColor(kind)
         return HStack(alignment: .top, spacing: 8) {
@@ -331,6 +386,7 @@ struct TraceView: View {
                 )
             )
         }
+        .padding(.leading, indent ? 12 : 0)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
     }
@@ -424,6 +480,26 @@ struct TraceView: View {
                     sectionText(payloadSummary.text).padding(10)
                         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
                 }
+            }
+        case .input:
+            VStack(alignment: .leading, spacing: 14) {
+                sideHeader("用户输入", color: kindColor(.input))
+                infoCard(rows: [("字数", step.meta["字数"] ?? "-")])
+                sectionText(payload.input)
+                    .padding(10)
+                    .background(Color.teal.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                Text("这一条触发了本轮全部链路；工具循环里不再重复询问。")
+                    .font(.caption).foregroundStyle(.tertiary)
+            }
+        case .answer:
+            VStack(alignment: .leading, spacing: 14) {
+                sideHeader("最终回答", color: kindColor(.answer))
+                infoCard(rows: [("字数", step.meta["字数"] ?? "-")])
+                sectionText(payload.answer.isEmpty ? step.detail : payload.answer)
+                    .padding(10)
+                    .background(Color.mint.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                Text("最后一次模型请求的产出，已经作为助手消息落库。")
+                    .font(.caption).foregroundStyle(.tertiary)
             }
         case .context:
             VStack(alignment: .leading, spacing: 14) {

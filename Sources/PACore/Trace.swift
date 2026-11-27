@@ -126,12 +126,16 @@ public struct TracePayload: Codable, Hashable, Sendable {
     public var toolCalls: [TraceToolCall]
     /// One per 组装提示词 step; the last entry mirrors `systemSections`/`messages`.
     public var promptSnapshots: [TracePromptSnapshot]?
+    /// 本轮用户输入的原文。
+    public var input: String
+    /// 最后一次模型请求产出的最终回答。
+    public var answer: String
 
     public init(
         route: String, model: String, temperature: Double? = nil, durationMs: Double = 0,
         steps: [TraceStep] = [], systemSections: [TraceSection] = [], messages: [TraceMessage] = [],
         toolNames: [String] = [], budget: [String: String] = [:], toolCalls: [TraceToolCall] = [],
-        promptSnapshots: [TracePromptSnapshot]? = []
+        promptSnapshots: [TracePromptSnapshot]? = [], input: String = "", answer: String = ""
     ) {
         self.route = route
         self.model = model
@@ -144,6 +148,8 @@ public struct TracePayload: Codable, Hashable, Sendable {
         self.budget = budget
         self.toolCalls = toolCalls
         self.promptSnapshots = promptSnapshots
+        self.input = input
+        self.answer = answer
     }
 
     public func encoded() throws -> String {
@@ -176,8 +182,18 @@ public final class TraceRecorder: @unchecked Sendable {
     private var payload: TracePayload
     private let startedAt = Date()
 
-    public init(route: String, model: String, temperature: Double? = nil) {
-        payload = TracePayload(route: route, model: model, temperature: temperature)
+    public init(route: String, model: String, temperature: Double? = nil, input: String = "") {
+        payload = TracePayload(route: route, model: model, temperature: temperature, input: input)
+    }
+
+    /// 记录最终回答全文，供轨迹侧栏展示。
+    public func setAnswer(_ text: String) {
+        lock.withLock { payload.answer = text }
+    }
+
+    /// 由 runner 从请求回填，调用方不必在构造时传入。
+    public func setInput(_ text: String) {
+        lock.withLock { payload.input = text }
     }
 
     public func step(_ step: TraceStep) {
