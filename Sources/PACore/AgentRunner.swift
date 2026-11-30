@@ -228,9 +228,13 @@ public struct AgentRunner: Sendable {
 
     private func execute(_ request: RunRequest, into out: AsyncStream<AgentEvent>.Continuation) async throws {
         let agentID = request.profile.id
-        let approvals = ApprovalMemory(request.preApprovedTools)
         let model = request.profile.model ?? defaultModel
         let trace = request.trace
+
+        var executor = TurnToolExecutor(
+            tools: tools, agentID: agentID, sessionID: request.sessionID,
+            approvals: request.preApprovedTools, trace: trace, out: out
+        )
 
         if let trace {
             trace.setInput(request.input)
@@ -396,14 +400,11 @@ public struct AgentRunner: Sendable {
 
             for call in assistant.toolCalls {
                 try Task.checkCancellation()
-                let result = try await perform(
-                    call, agentID: agentID, sessionID: request.sessionID, approvals: approvals,
-                    trace: trace, into: out
-                )
+                let result = try await executor.perform(call)
                 let toolMessage = ChatMessage(
                     role: .tool,
                     author: .agent(agentID),
-                    content: result.text,
+                    content: result,
                     toolCallID: call.id,
                     name: call.name
                 )
@@ -413,111 +414,6 @@ public struct AgentRunner: Sendable {
         }
 
         out.yield(.finished(.maxSteps))
-    }
-
-    private struct ToolResult {
-        var text: String
-        var outcome: ToolOutcome
-    }
-
-    private func perform(
-        _ call: ToolCall,
-        agentID: String,
-        sessionID: String,
-        approvals: ApprovalMemory,
-        trace: TraceRecorder?,
-        into out: AsyncStream<AgentEvent>.Continuation
-    ) async throws -> ToolResult {
-        guard let tool = tools[call.name] else {
-            trace?.step(TraceStep(name: "工具 · \(call.name)", detail: "未注册", status: "失败"))
-            let text = "没有名为 \(call.name) 的工具。可用工具：\(tools.names.joined(separator: ", "))"
-            out.yield(.toolFinished(callID: call.id, result: text, outcome: .error))
-            return ToolResult(text: text, outcome: .error)
-        }
-
-        // Reasoning is not authorization: the model decides what to do, the user decides whether it may.
-        var decision = Decision.allowOnce
-        if tool.risk.needsApproval, !approvals.contains(tool.name) {
-            let ticket = ApprovalTicket()
-            out.yield(
-                .approvalRequired(
-                    ApprovalRequest(
-                        call: call,
-                        risk: tool.risk,
-                        summary: tool.approvalSummary(for: call.arguments),
-                        ticket: ticket
-                    )
-                )
-            )
-            decision = await ticket.wait()
-            if decision == .allowAlways {
-                approvals.insert(tool.name)
-            }
-        }
-
-        if decision == .deny {
-            trace?.step(TraceStep(name: "工具 · \(call.name)", detail: String(call.arguments.prefix(200)), status: "已拒绝"))
-            out.yield(.toolFinished(callID: call.id, result: "已拒绝", outcome: .denied))
-            return ToolResult(
-                text: "用户拒绝了这个操作。不要换一种方式重试，直接向用户说明情况。",
-                outcome: .denied
-            )
-        }
-
-        out.yield(.toolStarted(callID: call.id, name: call.name, arguments: call.arguments))
-        let context = ToolContext(sessionID: sessionID, agentID: agentID) { note in
-            out.yield(.note(note))
-        }
-
-        var result = ToolResult(text: "", outcome: .ok)
-        let clock = ContinuousClock()
-        let runStart = clock.now
-        do {
-            result.text = try await tool.run(arguments: call.arguments, context: context)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            result.text = "工具执行出错：\(error.localizedDescription)"
-            result.outcome = .error
-        }
-        if let trace {
-            let elapsed = clock.now - runStart
-            let ms = Double(elapsed.components.seconds) * 1000
-                + Double(elapsed.components.attoseconds) / 1e15
-            trace.step(TraceStep(
-                name: "工具 · \(call.name)",
-                detail: String(call.arguments.prefix(200)),
-                durationMs: (ms * 10).rounded() / 10,
-                status: result.outcome == .ok ? "成功" : "出错"
-            ))
-            trace.appendToolCall(TraceToolCall(
-                name: call.name,
-                arguments: String(call.arguments.prefix(2000)),
-                durationMs: (ms * 10).rounded() / 10,
-                outcome: result.outcome == .ok ? "成功" : (result.outcome == .denied ? "已拒绝" : "出错"),
-                resultPreview: String(result.text.prefix(400))
-            ))
-        }
-        out.yield(.toolFinished(callID: call.id, result: result.text, outcome: result.outcome))
-        return result
-    }
-}
-
-/// Tools the user has approved for the rest of the session.
-final class ApprovalMemory: @unchecked Sendable {
-    private let lock = NSLock()
-    private var names: Set<String>
-
-    init(_ names: Set<String>) {
-        self.names = names
-    }
-
-    func contains(_ name: String) -> Bool {
-        lock.withLock { names.contains(name) }
-    }
-
-    func insert(_ name: String) {
-        lock.withLock { _ = names.insert(name) }
     }
 }
 

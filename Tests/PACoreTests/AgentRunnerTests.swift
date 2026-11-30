@@ -129,6 +129,41 @@ struct AgentRunnerTests {
         #expect(outcome.finish == .completed)
     }
 
+    @Test func alwaysAllowIsScopedToTheRunAndHonorsSessionGrants() async {
+        struct Probe: AgentTool {
+            let name = "probe"
+            let summary = "测试审批"
+            let risk = RiskLevel.write
+            let parameters = JSONSchema.object([:], required: [])
+
+            func run(arguments: String, context: ToolContext) async throws -> String { "完成" }
+        }
+
+        let call = ScriptedClient.Step.tool(name: "probe", arguments: "{}")
+        let agent = runner(ScriptedClient(steps: [call, call, .text("结束")]), tools: [Probe()])
+        for (session, grants, expected) in [("a", Set<String>(), 1), ("b", [], 1), ("a", ["probe"], 0)] {
+            let request = RunRequest(
+                profile: .makeDefault(), history: [], input: "执行两次", sessionID: session,
+                preApprovedTools: grants
+            )
+            var prompts = 0
+            var results: [ToolOutcome] = []
+            for await event in agent.events(for: request) {
+                switch event {
+                case .approvalRequired(let approval):
+                    prompts += 1
+                    approval.ticket.resolve(.allowAlways)
+                case .toolFinished(_, _, let outcome):
+                    results.append(outcome)
+                default:
+                    break
+                }
+            }
+            #expect(prompts == expected)
+            #expect(results == [.ok, .ok])
+        }
+    }
+
     @Test func denialFeedsBackToModel() async {
         let agent = runner(
             ScriptedClient(steps: [
