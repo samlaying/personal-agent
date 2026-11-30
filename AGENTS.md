@@ -43,7 +43,9 @@ Tests/PACoreTests/  swift-testing（@Test / #expect）
 
 | 文件 | 职责 |
 |---|---|
-| `PACore/AgentRunner.swift` | Agent 循环、system prompt 拼装、审批门控、summary 事件 |
+| `PACore/AgentRunner.swift` | Agent 循环、流式回复、摘要事件和工具结果回填 |
+| `PACore/SystemPrompt.swift`、`TurnRequestBuilder.swift` | 系统提示词分段、模型请求组装、提示词轨迹快照 |
+| `PACore/TurnToolExecutor.swift` | 单轮工具审批、调用与执行结果事件 |
 | `PACore/ModelClient.swift` | 请求/事件类型、`TranscriptBuilder`（预算裁剪 + 头部修复） |
 | `PACore/ContextSummarizer.swift` | 超预算时的摘要压缩 |
 | `PACore/MemoryStore.swift` | actor 化 SQLite：sessions / messages / agents / FTS5 |
