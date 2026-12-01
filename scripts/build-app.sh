@@ -41,7 +41,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
          plain http. Loads are only ever made to the URL the user typed in settings. -->
     <key>NSAppTransportSecurity</key>
     <dict>
-        <key>NSAllowsArbitraryLoads</key><true/>
+        <key>NSAllowsLocalNetworking</key><true/>
     </dict>
 </dict>
 </plist>

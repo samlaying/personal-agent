@@ -39,12 +39,21 @@ public struct OpenAICompatibleClient: ModelClient {
         return URL(string: text)
     }
 
+    // 模型请求包含密钥和对话正文；重定向时要求用户直接配置最终端点。
+    private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
     public func stream(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     let urlRequest = try makeURLRequest(request)
-                    let (bytes, response) = try await session.bytes(for: urlRequest)
+                    let (bytes, response) = try await session.bytes(for: urlRequest, delegate: RedirectPolicy())
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     guard (200..<300).contains(status) else {
                         throw ProviderError.http(status: status, message: try await Self.text(from: bytes, limit: 2_048))
@@ -66,6 +75,16 @@ public struct OpenAICompatibleClient: ModelClient {
     func makeURLRequest(_ request: ChatRequest) throws -> URLRequest {
         guard let url = chatCompletionsURL, url.scheme != nil, url.host != nil else {
             throw ProviderError.invalidBaseURL(baseURL)
+        }
+        guard let host = url.host?.lowercased(), url.user == nil, url.password == nil else {
+            throw ProviderError.unsafeEndpoint
+        }
+        var address = in_addr()
+        let loopback = host == "localhost" || host == "[::1]" || host == "::1"
+            || (inet_pton(AF_INET, host, &address) == 1 && UInt32(bigEndian: address.s_addr) >> 24 == 127)
+        let scheme = url.scheme?.lowercased()
+        guard scheme == "https" || (scheme == "http" && loopback) else {
+            throw ProviderError.unsafeEndpoint
         }
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"

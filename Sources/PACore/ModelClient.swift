@@ -131,12 +131,15 @@ public enum StreamEvent: Sendable, Hashable {
 }
 
 public enum ProviderError: Error, LocalizedError, Sendable, Hashable {
+    case unsafeEndpoint
     case invalidBaseURL(String)
     case http(status: Int, message: String)
     case emptyResponse
 
     public var errorDescription: String? {
         switch self {
+        case .unsafeEndpoint:
+            return "远程模型地址须使用 HTTPS，HTTP 仅支持本机回环地址。请将密钥填入专用输入框。"
         case .invalidBaseURL(let baseURL):
             return "API 地址无效：\(baseURL)"
         case .http(let status, let message):

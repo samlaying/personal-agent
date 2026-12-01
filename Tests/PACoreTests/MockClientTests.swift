@@ -4,6 +4,18 @@ import Foundation
 import PAMock
 
 struct MockClientTests {
+    @Test func providerTransportPolicy() throws {
+        let request = ChatRequest(model: "m", messages: [])
+        for url in ["https://model.example/v1", "http://localhost:18731", "http://127.0.0.2", "http://[::1]"] {
+            _ = try OpenAICompatibleClient(baseURL: url, apiKey: "").makeURLRequest(request)
+        }
+        for url in ["http://model.example", "http://localhost.example", "http://127.0.0.1.example", "ftp://localhost"] {
+            #expect(throws: ProviderError.unsafeEndpoint) {
+                try OpenAICompatibleClient(baseURL: url, apiKey: "").makeURLRequest(request)
+            }
+        }
+    }
+
     private func makeClient(_ server: MockLLMServer, apiKey: String = "test") -> OpenAICompatibleClient {
         OpenAICompatibleClient(baseURL: server.baseURL, apiKey: apiKey)
     }
