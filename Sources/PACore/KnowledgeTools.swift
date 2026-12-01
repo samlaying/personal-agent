@@ -106,13 +106,18 @@ public struct RememberTool: AgentTool {
 public struct SearchHistoryTool: AgentTool {
     public let name = "search_history"
     public let summary = "在过去的对话记录里做全文检索，用来回忆以前聊过的内容。"
-    public let risk = RiskLevel.readOnly
+    public let risk = RiskLevel.sensitiveRead
     public let parameters = JSONSchema.object([
         "query": "搜索词，支持中文",
         "limit": .int("返回条数，默认 5，最多 20"),
     ], required: ["query"])
 
     private let store: MemoryStore
+
+    public func approvalSummary(for arguments: String) -> String {
+        let query = (try? decode(Arguments.self, from: arguments).query) ?? arguments
+        return "搜索所有会话的历史记录：\(query)"
+    }
 
     public init(store: MemoryStore) {
         self.store = store

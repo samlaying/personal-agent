@@ -36,6 +36,24 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("文件读取授权") {
+                Text(settings.trustedReadDirectory ?? "每次读取文件或目录时询问")
+                HStack {
+                    Button("选择自动允许的目录…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        if panel.runModal() == .OK, let url = panel.url, let canonical = realpath(url.path, nil) {
+                            defer { free(canonical) }
+                            settings.trustedReadDirectory = String(cString: canonical)
+                        }
+                    }
+                    if settings.trustedReadDirectory != nil {
+                        Button("移除授权") { settings.trustedReadDirectory = nil }
+                    }
+                }
+            }
+
             Section("快捷键") {
                 Toggle("⌥Space 打开/隐藏对话面板", isOn: $settings.hotkeyEnabled)
             }

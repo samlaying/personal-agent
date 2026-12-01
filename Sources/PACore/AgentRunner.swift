@@ -132,6 +132,8 @@ public enum AgentEvent: Sendable {
 /// The runner holds no state between runs, so it can be nested: a team member can be run by
 /// the same type from inside a `delegate` tool, and its events fold into the parent transcript.
 public struct AgentRunner: Sendable {
+    public var trustedReadDirectory: String?
+    public var modelDestination = "当前模型服务"
     public let client: any ModelClient
     public let tools: ToolRegistry
     public var prompt: PromptContext
@@ -192,6 +194,7 @@ public struct AgentRunner: Sendable {
 
         var executor = TurnToolExecutor(
             tools: tools, agentID: agentID, sessionID: request.sessionID,
+            trustedDirectory: trustedReadDirectory, destination: modelDestination,
             approvals: request.preApprovedTools, trace: trace, out: out
         )
 

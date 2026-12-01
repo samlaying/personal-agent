@@ -40,8 +40,8 @@ scripts/release.sh --doctor   # 检查 Xcode / 证书 / 公证凭据
 | 工具 | 风险 | 审批 |
 |---|---|---|
 | `get_current_time` | 只读 | 自动执行 |
-| `list_directory` / `read_file` | 只读 | 自动执行 |
-| `search_history`（历史全文检索） | 只读 | 自动执行 |
+| `list_directory` / `read_file` | 只读 | 仅设置中选定的目录内自动执行，其余逐次询问 |
+| `search_history`（历史全文检索） | 隐私读取 | 跨会话搜索逐次询问 |
 | `web_search`（Tavily） | 只读 | 自动执行 |
 | `write_file` / `remember` | 写入 | 每次询问（可「总是允许」） |
 | `run_shell_command` | 高危 | 每次询问 |

@@ -337,13 +337,16 @@ final class ChatStore {
             SearchHistoryTool(store: store),
             WebSearchTool(apiKey: { tavilyKey }),
         ])
-        return AgentRunner(
+        var runner = AgentRunner(
             client: client,
             tools: tools,
             prompt: promptContext(),
             defaultModel: agent.model ?? settings.model,
             temperature: settings.temperature
         )
+        runner.trustedReadDirectory = settings.trustedReadDirectory
+        runner.modelDestination = client.chatCompletionsURL?.host ?? "当前模型服务"
+        return runner
     }
 
     private func promptContext() -> PromptContext {

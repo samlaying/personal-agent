@@ -4,6 +4,7 @@ import Foundation
 public enum RiskLevel: String, Codable, Sendable, Hashable {
     /// Runs without asking.
     case readOnly
+    case sensitiveRead
     /// Changes something on disk or in the agent's memory.
     case write
     /// Can run arbitrary code or touch things outside the workspace.
@@ -16,6 +17,7 @@ public enum RiskLevel: String, Codable, Sendable, Hashable {
     public var label: String {
         switch self {
         case .readOnly: "只读"
+        case .sensitiveRead: "隐私读取"
         case .write: "写入"
         case .dangerous: "高风险"
         }
@@ -25,6 +27,7 @@ public enum RiskLevel: String, Codable, Sendable, Hashable {
 /// What a tool is allowed to touch while it runs. Carries the agent identity so a
 /// teammate's tool calls stay attributable to that teammate.
 public struct ToolContext: Sendable {
+    var fileAccess: FileReadAccess?
     public var sessionID: String
     public var agentID: String
     /// Posts a one-line progress note to the user.

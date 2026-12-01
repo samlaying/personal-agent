@@ -29,7 +29,11 @@ public struct CurrentTimeTool: AgentTool {
     }
 }
 
-public struct ListDirectoryTool: AgentTool {
+protocol FileReadingTool: AgentTool {
+    func readPath(arguments: String) throws -> String
+}
+
+public struct ListDirectoryTool: FileReadingTool {
     public init() {}
 
     public let name = "list_directory"
@@ -45,38 +49,28 @@ public struct ListDirectoryTool: AgentTool {
         var limit: Int?
     }
 
+    func readPath(arguments: String) throws -> String {
+        try decode(Arguments.self, from: arguments).path ?? "~"
+    }
+
     public func run(arguments: String, context: ToolContext) async throws -> String {
         let args = try decode(Arguments.self, from: arguments)
-        let directory = FilePath.resolve(args.path ?? "~")
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory)
-        guard exists else { throw ToolError.failed("目录不存在：\(directory.path)") }
-        guard isDirectory.boolValue else { throw ToolError.failed("不是目录：\(directory.path)") }
-
+        guard let access = context.fileAccess else { throw ToolError.failed("缺少目录读取授权") }
         let limit = min(max(args.limit ?? 200, 1), 1_000)
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey]
-        let children = try FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: Array(keys), options: []
-        )
-        let sorted = children.sorted {
-            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
-        }
-
-        var lines: [String] = ["\(directory.path)（共 \(sorted.count) 项\(sorted.count > limit ? "，显示前 \(limit) 项" : "")）"]
+        let sorted = try access.entries().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        var lines = ["\(access.path)（共 \(sorted.count) 项\(sorted.count > limit ? "，显示前 \(limit) 项" : "")）"]
         for child in sorted.prefix(limit) {
-            let name = child.lastPathComponent
-            if child.hasDirectoryPath || (try? child.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-                lines.append("[目录] \(name)/")
+            if child.directory {
+                lines.append("[目录] \(child.name)/")
             } else {
-                let size = (try? child.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-                lines.append("[文件] \(name)  \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))")
+                lines.append("[文件] \(child.name)  \(ByteCountFormatter.string(fromByteCount: child.size, countStyle: .file))")
             }
         }
         return lines.joined(separator: "\n")
     }
 }
 
-public struct ReadFileTool: AgentTool {
+public struct ReadFileTool: FileReadingTool {
     public init() {}
 
     public let name = "read_file"
@@ -97,13 +91,16 @@ public struct ReadFileTool: AgentTool {
         }
     }
 
+    func readPath(arguments: String) throws -> String {
+        try decode(Arguments.self, from: arguments).path
+    }
+
     public func run(arguments: String, context: ToolContext) async throws -> String {
         let args = try decode(Arguments.self, from: arguments)
-        let file = FilePath.resolve(args.path)
-        guard !file.hasDirectoryPath else { throw ToolError.failed("这是一个目录，请用 list_directory 查看：\(file.path)") }
-
+        guard let access = context.fileAccess else { throw ToolError.failed("缺少文件读取授权") }
+        let file = URL(fileURLWithPath: access.path)
         let cap = min(max(args.maxBytes ?? 64_000, 256), 400_000)
-        let handle = try FileHandle(forReadingFrom: file)
+        let handle = try access.openHandle(directory: false)
         defer { try? handle.close() }
         let data = try handle.read(upToCount: cap + 1) ?? Data()
 

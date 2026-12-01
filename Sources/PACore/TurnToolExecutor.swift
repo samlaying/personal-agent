@@ -5,6 +5,8 @@ struct TurnToolExecutor {
     let tools: ToolRegistry
     let agentID: String
     let sessionID: String
+    let trustedDirectory: String?
+    let destination: String
     var approvals: Set<String>
     let trace: TraceRecorder?
     let out: AsyncStream<AgentEvent>.Continuation
@@ -22,22 +24,35 @@ struct TurnToolExecutor {
             return text
         }
 
+        var access: FileReadAccess?
+        if let reader = tool as? any FileReadingTool {
+            do {
+                access = try FileReadAccess(path: reader.readPath(arguments: call.arguments), trustedDirectory: trustedDirectory)
+            } catch {
+                let text = error.localizedDescription
+                trace?.step(TraceStep(name: "工具 · \(tool.name)", status: "失败"))
+                out.yield(.toolFinished(callID: call.id, result: text, outcome: .error))
+                return text
+            }
+        }
+        let risk = access?.risk ?? tool.risk
         // 用户选择始终允许后，本轮后续的同名调用可复用该授权。
         var decision = Decision.allowOnce
-        if tool.risk.needsApproval, !(tool.risk.allowsSessionGrant && approvals.contains(tool.name)) {
+        if risk.needsApproval, !(risk.allowsSessionGrant && approvals.contains(tool.name)) {
             let ticket = ApprovalTicket()
             out.yield(
                 .approvalRequired(
                     ApprovalRequest(
                         call: call,
-                        risk: tool.risk,
-                        summary: tool.approvalSummary(for: call.arguments),
+                        risk: risk,
+                        summary: (access?.path ?? tool.approvalSummary(for: call.arguments))
+                            + (risk == .sensitiveRead ? "\n结果将发送至：\(destination)" : ""),
                         ticket: ticket
                     )
                 )
             )
             decision = await ticket.wait()
-            if decision == .allowAlways, tool.risk.allowsSessionGrant {
+            if decision == .allowAlways, risk.allowsSessionGrant {
                 approvals.insert(tool.name)
             }
         }
@@ -50,10 +65,11 @@ struct TurnToolExecutor {
 
         try Task.checkCancellation()
         out.yield(.toolStarted(callID: call.id, name: call.name, arguments: call.arguments))
-        let context = ToolContext(sessionID: sessionID, agentID: agentID) { [out] note in
+        var context = ToolContext(sessionID: sessionID, agentID: agentID) { [out] note in
             out.yield(.note(note))
         }
 
+        context.fileAccess = access
         var result = ToolResult(text: "", outcome: .ok)
         let clock = ContinuousClock()
         let runStart = clock.now

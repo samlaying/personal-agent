@@ -39,6 +39,10 @@ final class AppSettings {
         }
     }
 
+    var trustedReadDirectory: String? {
+        didSet { defaults.set(trustedReadDirectory, forKey: "privacy.readDirectory") }
+    }
+
     var hotkeyEnabled: Bool {
         didSet { defaults.set(hotkeyEnabled, forKey: Key.hotkeyEnabled) }
     }
@@ -63,6 +67,7 @@ final class AppSettings {
         self.baseURL = defaults.string(forKey: Key.baseURL) ?? "https://api.openai.com/v1"
         self.model = defaults.string(forKey: Key.model) ?? "gpt-4o-mini"
         self.temperature = defaults.object(forKey: Key.temperature) as? Double
+        self.trustedReadDirectory = defaults.string(forKey: "privacy.readDirectory")
         self.hotkeyEnabled = defaults.object(forKey: Key.hotkeyEnabled) as? Bool ?? true
         self.tavilyKey = (try? KeychainStore.read(service: Self.keychainService, account: Key.tavilyAccount)) ?? ""
         self.modelKey = (try? KeychainStore.read(service: Self.keychainService, account: Key.modelAccount)) ?? ""
@@ -80,6 +85,7 @@ final class AppSettings {
     struct Snapshot: Sendable {
         var baseURL: String
         var model: String
+        var trustedReadDirectory: String?
         var modelKey: String
         var tavilyKey: String
         var temperature: Double?
@@ -89,6 +95,7 @@ final class AppSettings {
         Snapshot(
             baseURL: baseURL,
             model: model,
+            trustedReadDirectory: trustedReadDirectory,
             modelKey: modelKey,
             tavilyKey: tavilyKey,
             temperature: temperature
