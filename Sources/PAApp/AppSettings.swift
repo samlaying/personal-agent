@@ -57,6 +57,9 @@ final class AppSettings {
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        // 旧版输入框曾将未提交的草稿写入偏好设置。
+        defaults.removeObject(forKey: "settings.modelKeyDraft")
+        defaults.removeObject(forKey: "settings.tavilyKeyDraft")
         self.baseURL = defaults.string(forKey: Key.baseURL) ?? "https://api.openai.com/v1"
         self.model = defaults.string(forKey: Key.model) ?? "gpt-4o-mini"
         self.temperature = defaults.object(forKey: Key.temperature) as? Double

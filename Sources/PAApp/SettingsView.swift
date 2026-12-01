@@ -5,8 +5,8 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AgentDirectory.self) private var directory
 
-    @AppStorage("settings.modelKeyDraft") private var modelKeyDraft = ""
-    @AppStorage("settings.tavilyKeyDraft") private var tavilyKeyDraft = ""
+    @State private var modelKeyDraft = ""
+    @State private var tavilyKeyDraft = ""
 
     var body: some View {
         @Bindable var settings = settings
