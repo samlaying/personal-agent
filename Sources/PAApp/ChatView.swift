@@ -445,6 +445,14 @@ struct ApprovalCard: View {
     let approval: ApprovalRequest
     let onDecision: (Decision) -> Void
 
+    private var approvalText: some View {
+        Text(approval.summary)
+            .font(.system(size: 11, design: .monospaced))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -463,10 +471,11 @@ struct ApprovalCard: View {
                     )
             }
 
-            Text(approval.summary)
-                .font(.system(size: 11, design: .monospaced))
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            ViewThatFits(in: .vertical) {
+                approvalText
+                ScrollView { approvalText }
+            }
+            .frame(maxHeight: 150)
 
             HStack(spacing: 8) {
                 Spacer()
