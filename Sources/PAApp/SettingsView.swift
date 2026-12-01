@@ -58,6 +58,12 @@ struct SettingsView: View {
                 Toggle("⌥Space 打开/隐藏对话面板", isOn: $settings.hotkeyEnabled)
             }
 
+            Section("运行轨迹") {
+                Toggle("保存详细诊断正文", isOn: $settings.detailedTraces)
+                Text("默认仅保存步骤、耗时和计数。开启后，新对话轮次的提示词、消息和工具输出可能包含私人内容。")
+                    .font(.caption)
+            }
+
             Section("记忆") {
                 LabeledContent("数据库", value: ChatStore.shared.dataDirectory.appendingPathComponent("memory.sqlite").path)
                 LabeledContent("用户画像", value: MemoryFiles.url(for: MemoryFiles.userProfile, in: ChatStore.shared.dataDirectory).path)

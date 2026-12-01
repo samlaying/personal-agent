@@ -271,7 +271,7 @@ final class ChatStore {
                 if Task.isCancelled { break }
                 self.handle(event)
             }
-            await self.saveTrace(recorder, sessionID: sessionID)
+            await self.saveTrace(recorder, sessionID: sessionID, settings: settings)
             self.phase = .idle
             self.note = nil
             self.runTask = nil
@@ -282,10 +282,11 @@ final class ChatStore {
 
     // MARK: Trace
 
-    private func saveTrace(_ recorder: TraceRecorder, sessionID: String) async {
+    private func saveTrace(_ recorder: TraceRecorder, sessionID: String, settings: AppSettings.Snapshot) async {
         let payload = recorder.finish()
         do {
-            try await store.saveTrace(payload, sessionID: sessionID)
+            try await store.saveTrace(payload, sessionID: sessionID, includeContent: settings.detailedTraces,
+                                      secrets: [settings.modelKey, settings.tavilyKey])
             traceVersion += 1
         } catch {
             lastError = "保存轨迹失败：\(error.localizedDescription)"

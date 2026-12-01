@@ -240,10 +240,12 @@ public actor MemoryStore {
 
     // MARK: Turn traces
 
-    public func saveTrace(_ payload: TracePayload, sessionID: String) throws {
+    public func saveTrace(_ original: TracePayload, sessionID: String, includeContent: Bool = false,
+                          secrets: [String] = []) throws {
+        let payload = try original.forStorage(includeContent: includeContent, secrets: secrets)
         let text = try payload.encoded()
-        let promptChars = payload.messages.reduce(0) { $0 + $1.chars }
-            + payload.systemSections.reduce(0) { $0 + $1.text.count }
+        let promptChars = original.messages.reduce(0) { $0 + $1.chars }
+            + original.systemSections.reduce(0) { $0 + $1.text.count }
         try run(
             """
             INSERT INTO turn_traces (id, session_id, created_at, model, route, duration_ms, prompt_chars, payload)

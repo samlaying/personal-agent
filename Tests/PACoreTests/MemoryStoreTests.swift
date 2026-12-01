@@ -200,7 +200,7 @@ struct ConversationSummaryStoreTests {
         payload.systemSections = [TraceSection(title: "身份", source: "profile", text: "你是助理")]
         payload.messages = [TraceMessage(role: "user", seq: 0, text: "你好")]
         payload.budget = ["预算字符": "60000"]
-        try await store.saveTrace(payload, sessionID: session.id)
+        try await store.saveTrace(payload, sessionID: session.id, includeContent: true)
 
         let summaries = try await store.traceSummaries()
         #expect(summaries.count == 1)
@@ -211,6 +211,25 @@ struct ConversationSummaryStoreTests {
 
         let loaded = try await store.tracePayload(id: summaries[0].id)
         #expect(loaded == payload)
+
+        payload.input = "私人输入"
+        payload.answer = "私人回答"
+        payload.promptSnapshots = [TracePromptSnapshot(id: "P1", sections: payload.systemSections,
+                                                       messages: payload.messages, budget: [:])]
+        payload.toolCalls = [TraceToolCall(name: "read_file", arguments: "私人路径", durationMs: 1,
+                                           outcome: "成功", resultPreview: "私人结果")]
+        try await store.saveTrace(payload, sessionID: session.id)
+        let rows = try await store.traceSummaries()
+        let id = try #require(rows.first { $0.id != summaries[0].id }?.id)
+        let metadata = try #require(try await store.tracePayload(id: id))
+        #expect(try !metadata.encoded().contains("私人"))
+        #expect(metadata.steps.count == 1 && metadata.systemSections.isEmpty && metadata.messages.isEmpty)
+        #expect(metadata.promptSnapshots?.isEmpty == true)
+        payload.input = "Bearer test-token"
+        let detailed = try payload.forStorage(includeContent: true, secrets: ["私人"])
+        #expect(try !detailed.encoded().contains("私人"))
+        #expect(!detailed.input.contains("test-token"))
+        #expect(detailed.messages == payload.messages)
 
         // 删除会话连轨迹一起删
         try await store.deleteSession(session.id)
