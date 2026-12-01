@@ -182,6 +182,38 @@ struct AgentRunnerTests {
         #expect(prompts == 2)
     }
 
+    @Test func fileScopeIsEnforcedAtRunnerEntryPoint() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("读取成功".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let arguments = JSONValue.object(["path": .string(file.path)]).prettyPrinted()
+        var agent = runner(ScriptedClient(steps: [.tool(name: "read_file", arguments: arguments), .text("结束")]),
+                           tools: [ReadFileTool()])
+        agent.modelDestination = "model.example"
+        let request = RunRequest(profile: .makeDefault(), history: [], input: "读取", sessionID: "s",
+                                 preApprovedTools: ["read_file"])
+        var prompted = false
+        var outcomes: [ToolOutcome] = []
+        for await event in agent.events(for: request) {
+            switch event {
+            case .approvalRequired(let approval):
+                prompted = true
+                #expect(approval.summary.contains(file.lastPathComponent))
+                #expect(approval.summary.contains("model.example"))
+                approval.ticket.resolve(.deny)
+            case .toolFinished(_, _, let outcome):
+                outcomes.append(outcome)
+            default: break
+            }
+        }
+        #expect(prompted && outcomes == [.denied])
+        agent.trustedReadDirectory = try FileReadAccess(path: file.deletingLastPathComponent().path,
+                                                       trustedDirectory: nil).path
+        let result = await run(agent, input: "读取")
+        #expect(result.approvals.isEmpty)
+        #expect(result.toolResults == ["读取成功"])
+    }
+
     @Test func denialFeedsBackToModel() async {
         let agent = runner(
             ScriptedClient(steps: [
