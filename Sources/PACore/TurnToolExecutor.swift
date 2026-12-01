@@ -24,7 +24,7 @@ struct TurnToolExecutor {
 
         // 用户选择始终允许后，本轮后续的同名调用可复用该授权。
         var decision = Decision.allowOnce
-        if tool.risk.needsApproval, !approvals.contains(tool.name) {
+        if tool.risk.needsApproval, !(tool.risk.allowsSessionGrant && approvals.contains(tool.name)) {
             let ticket = ApprovalTicket()
             out.yield(
                 .approvalRequired(
@@ -37,7 +37,7 @@ struct TurnToolExecutor {
                 )
             )
             decision = await ticket.wait()
-            if decision == .allowAlways {
+            if decision == .allowAlways, tool.risk.allowsSessionGrant {
                 approvals.insert(tool.name)
             }
         }
@@ -48,6 +48,7 @@ struct TurnToolExecutor {
             return "用户拒绝了这个操作。不要换一种方式重试，直接向用户说明情况。"
         }
 
+        try Task.checkCancellation()
         out.yield(.toolStarted(callID: call.id, name: call.name, arguments: call.arguments))
         let context = ToolContext(sessionID: sessionID, agentID: agentID) { [out] note in
             out.yield(.note(note))

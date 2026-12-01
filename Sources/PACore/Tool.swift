@@ -11,6 +11,8 @@ public enum RiskLevel: String, Codable, Sendable, Hashable {
 
     public var needsApproval: Bool { self != .readOnly }
 
+    public var allowsSessionGrant: Bool { self == .write }
+
     public var label: String {
         switch self {
         case .readOnly: "只读"
@@ -45,6 +47,7 @@ public protocol AgentTool: Sendable {
     var risk: RiskLevel { get }
     var parameters: JSONValue { get }
 
+    func approvalSummary(for arguments: String) -> String
     func run(arguments: String, context: ToolContext) async throws -> String
 }
 

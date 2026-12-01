@@ -185,7 +185,8 @@ public struct ShellTool: AgentTool {
     }
 
     public func approvalSummary(for arguments: String) -> String {
-        (try? decode(Arguments.self, from: arguments))?.command ?? arguments
+        guard let args = try? decode(Arguments.self, from: arguments) else { return arguments }
+        return "工作目录：\(FilePath.resolve(args.cwd ?? "~").path)\n命令：\n\(args.command)"
     }
 
     public func run(arguments: String, context: ToolContext) async throws -> String {
@@ -197,7 +198,7 @@ public struct ShellTool: AgentTool {
         let output = OutputCollector(limit: 32_000)
         let shell = try ShellProcess.launch(
             command: args.command,
-            workingDirectory: args.cwd.map(FilePath.resolve),
+            workingDirectory: FilePath.resolve(args.cwd ?? "~"),
             output: output
         )
 

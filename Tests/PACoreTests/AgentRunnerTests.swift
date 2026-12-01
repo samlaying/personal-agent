@@ -164,6 +164,24 @@ struct AgentRunnerTests {
         }
     }
 
+    @Test func dangerousCallsAlwaysPrompt() async {
+        let call = ScriptedClient.Step.tool(name: "run_shell_command", arguments: #"{"command":"pwd","cwd":"/tmp"}"#)
+        let agent = runner(ScriptedClient(steps: [call, call, .text("结束")]), tools: [ShellTool()])
+        var prompts = 0
+        for await event in agent.events(for: RunRequest(
+            profile: .makeDefault(), history: [], input: "测试", sessionID: "s",
+            preApprovedTools: ["run_shell_command"]
+        )) {
+            if case .approvalRequired(let approval) = event {
+                #expect(approval.summary.contains("/tmp"))
+                #expect(approval.summary.contains("命令：\npwd"))
+                prompts += 1
+                approval.ticket.resolve(.allowAlways)
+            }
+        }
+        #expect(prompts == 2)
+    }
+
     @Test func denialFeedsBackToModel() async {
         let agent = runner(
             ScriptedClient(steps: [

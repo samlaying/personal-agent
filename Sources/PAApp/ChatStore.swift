@@ -316,7 +316,7 @@ final class ChatStore {
 
     func resolve(approval decision: Decision) {
         guard let request = pendingApproval else { return }
-        if decision == .allowAlways {
+        if decision == .allowAlways, request.risk.allowsSessionGrant {
             preApprovedTools.insert(request.call.name)
         }
         request.ticket.resolve(decision)

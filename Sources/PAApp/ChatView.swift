@@ -465,15 +465,17 @@ struct ApprovalCard: View {
 
             Text(approval.summary)
                 .font(.system(size: 11, design: .monospaced))
-                .lineLimit(8)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
 
             HStack(spacing: 8) {
                 Spacer()
                 Button("拒绝") { onDecision(.deny) }
                     .controlSize(.small)
-                Button("总是允许") { onDecision(.allowAlways) }
-                    .controlSize(.small)
+                if approval.risk.allowsSessionGrant {
+                    Button("本会话总是允许") { onDecision(.allowAlways) }
+                        .controlSize(.small)
+                }
                 Button("允许一次") { onDecision(.allowOnce) }
                     .controlSize(.small)
                     .buttonStyle(.borderedProminent)
