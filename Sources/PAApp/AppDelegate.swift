@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Accessory: resident in the menu bar, never in the Dock.
         NSApp.setActivationPolicy(.accessory)
         makeStatusItem()
+        installEditingMenu()
 
         ChatPanelController.shared.setUp()
         Task {
@@ -24,6 +25,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if UserDefaults.standard.bool(forKey: "dev.openTraceOnLaunch") {
             TraceWindowController.shared.show()
         }
+    }
+
+    // MARK: Editing shortcuts
+
+    /// 标准编辑快捷键（⌘C/⌘V/⌘X/⌘A/⌘Z）由 NSApp.mainMenu 的 key equivalent 分发到响应链。
+    /// 这是个只用状态栏的 accessory 应用，从不显示菜单栏，之前也就没装主菜单，结果输入框里
+    /// 连复制粘贴都不响应。accessory 应用激活时不画菜单栏，装一个只含「编辑」的主菜单即可，
+    /// 快捷键生效而界面上看不到任何变化。
+    private func installEditingMenu() {
+        let items: [(title: String, action: String, key: String)] = [
+            ("撤销", "undo:", "z"),
+            ("重做", "redo:", "Z"),
+            ("剪切", "cut:", "x"),
+            ("复制", "copy:", "c"),
+            ("粘贴", "paste:", "v"),
+            ("全选", "selectAll:", "a"),
+        ]
+        let editMenu = NSMenu(title: "编辑")
+        for (index, item) in items.enumerated() {
+            if index == 2 { editMenu.addItem(.separator()) }
+            editMenu.addItem(withTitle: item.title, action: Selector((item.action)), keyEquivalent: item.key)
+        }
+
+        let edit = NSMenuItem(title: "编辑", action: nil, keyEquivalent: "")
+        edit.submenu = editMenu
+        let main = NSMenu()
+        main.addItem(edit)
+        NSApp.mainMenu = main
     }
 
     // MARK: Menu bar item
