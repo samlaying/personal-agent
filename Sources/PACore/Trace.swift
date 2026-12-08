@@ -80,13 +80,16 @@ public struct TraceMessage: Codable, Hashable, Sendable {
 }
 
 public struct TraceToolCall: Codable, Hashable, Sendable {
+    /// 模型侧的调用 id，用于和「工具 · X」步骤精确配对。旧轨迹没有这个字段，解码成 nil。
+    public var id: String?
     public var name: String
     public var arguments: String
     public var durationMs: Double
     public var outcome: String
     public var resultPreview: String
 
-    public init(name: String, arguments: String, durationMs: Double, outcome: String, resultPreview: String) {
+    public init(id: String? = nil, name: String, arguments: String, durationMs: Double, outcome: String, resultPreview: String) {
+        self.id = id
         self.name = name
         self.arguments = arguments
         self.durationMs = durationMs
@@ -160,6 +163,26 @@ public struct TracePayload: Codable, Hashable, Sendable {
     public static func decode(_ text: String) -> TracePayload? {
         guard let data = text.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(TracePayload.self, from: data)
+    }
+}
+
+public extension TracePayload {
+    /// 工具步骤 → 调用记录。同一轮里同名工具可能调用多次，不能按名字取 last。
+    /// 新轨迹步骤的 meta 里带调用 ID，直接精确配对；旧轨迹没有 ID，退回按「同名第 n 个真正
+    /// 执行的步骤 ↔ 同名第 n 条调用」对位——被拒绝 / 未注册的步骤不产生调用记录，不参与计数。
+    func toolCall(forStepAt index: Int) -> TraceToolCall? {
+        guard steps.indices.contains(index) else { return nil }
+        let step = steps[index]
+        guard step.name.hasPrefix("工具 · ") else { return nil }
+        if let id = step.meta["调用ID"] {
+            return toolCalls.first { $0.id == id }
+        }
+        guard step.status == "成功" || step.status == "出错" else { return nil }
+        let executed = steps[..<index].filter {
+            $0.name == step.name && ($0.status == "成功" || $0.status == "出错")
+        }.count
+        let same = toolCalls.filter { $0.name == String(step.name.dropFirst("工具 · ".count)) }
+        return executed < same.count ? same[executed] : nil
     }
 }
 

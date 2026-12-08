@@ -196,7 +196,7 @@ struct TraceView: View {
                             if showRaw {
                                 rawJSON(payload)
                             } else if let index = selectedStep, index < payload.steps.count {
-                                stepDetails(payload, step: payload.steps[index])
+                                stepDetails(payload, index: index, step: payload.steps[index])
                             } else {
                                 Text("点击左侧任意步骤，这里展开它的细节：\n· 组装提示词 → 完整 system + 每段来源\n· 模型请求 → 模型与产出\n· 工具 → 参数与结果")
                                     .font(.caption)
@@ -364,10 +364,14 @@ struct TraceView: View {
                         .lineLimit(2)
                 }
                 if !step.meta.isEmpty {
-                    Text(step.meta.map { "\($0.key) \($0.value)" }.sorted().joined(separator: " · "))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(2)
+                    // 「调用ID」是内部配对字段，不上屏。
+                    let visible = step.meta.filter { $0.key != "调用ID" }
+                    if !visible.isEmpty {
+                        Text(visible.map { "\($0.key) \($0.value)" }.sorted().joined(separator: " · "))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(2)
+                    }
                 }
             }
             .padding(.leading, 8)
@@ -403,7 +407,7 @@ struct TraceView: View {
     // MARK: 侧栏详情
 
     @ViewBuilder
-    private func stepDetails(_ payload: TracePayload, step: TraceStep) -> some View {
+    private func stepDetails(_ payload: TracePayload, index: Int, step: TraceStep) -> some View {
         switch kind(step) {
         case .prompt:
             VStack(alignment: .leading, spacing: 14) {
@@ -445,9 +449,7 @@ struct TraceView: View {
         case .tool:
             VStack(alignment: .leading, spacing: 14) {
                 sideHeader("工具调用", color: kindColor(.tool))
-                let name = step.name.replacingOccurrences(of: "工具 · ", with: "")
-                let call = payload.toolCalls.last { $0.name == name }
-                if let call {
+                if let call = payload.toolCall(forStepAt: index) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(call.name).font(.system(size: 11, weight: .medium, design: .monospaced))
                         if !call.arguments.isEmpty {

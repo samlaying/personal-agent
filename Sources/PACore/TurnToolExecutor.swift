@@ -18,7 +18,7 @@ struct TurnToolExecutor {
 
     mutating func perform(_ call: ToolCall) async throws -> String {
         guard let tool = tools[call.name] else {
-            trace?.step(TraceStep(name: "工具 · \(call.name)", detail: "未注册", status: "失败"))
+            trace?.step(TraceStep(name: "工具 · \(call.name)", detail: "未注册", status: "失败", meta: ["调用ID": call.id]))
             let text = "没有名为 \(call.name) 的工具。可用工具：\(tools.names.joined(separator: ", "))"
             out.yield(.toolFinished(callID: call.id, result: text, outcome: .error))
             return text
@@ -30,7 +30,7 @@ struct TurnToolExecutor {
                 access = try FileReadAccess(path: reader.readPath(arguments: call.arguments), trustedDirectory: trustedDirectory)
             } catch {
                 let text = error.localizedDescription
-                trace?.step(TraceStep(name: "工具 · \(tool.name)", status: "失败"))
+                trace?.step(TraceStep(name: "工具 · \(tool.name)", status: "失败", meta: ["调用ID": call.id]))
                 out.yield(.toolFinished(callID: call.id, result: text, outcome: .error))
                 return text
             }
@@ -58,7 +58,7 @@ struct TurnToolExecutor {
         }
 
         if decision == .deny {
-            trace?.step(TraceStep(name: "工具 · \(call.name)", detail: String(call.arguments.prefix(200)), status: "已拒绝"))
+            trace?.step(TraceStep(name: "工具 · \(call.name)", detail: String(call.arguments.prefix(200)), status: "已拒绝", meta: ["调用ID": call.id]))
             out.yield(.toolFinished(callID: call.id, result: "已拒绝", outcome: .denied))
             return "用户拒绝了这个操作。不要换一种方式重试，直接向用户说明情况。"
         }
@@ -89,9 +89,11 @@ struct TurnToolExecutor {
                 name: "工具 · \(call.name)",
                 detail: String(call.arguments.prefix(200)),
                 durationMs: (ms * 10).rounded() / 10,
-                status: result.outcome == .ok ? "成功" : "出错"
+                status: result.outcome == .ok ? "成功" : "出错",
+                meta: ["调用ID": call.id]
             ))
             trace.appendToolCall(TraceToolCall(
+                id: call.id,
                 name: call.name,
                 arguments: String(call.arguments.prefix(2000)),
                 durationMs: (ms * 10).rounded() / 10,

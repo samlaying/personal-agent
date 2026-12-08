@@ -14,7 +14,8 @@ extension TracePayload {
             result.steps = steps.map { step in
                 var item = step
                 item.detail = ""
-                item.meta = item.meta.filter { counts.contains($0.key) && Int($0.value) != nil }
+                // 调用 ID 不是用户内容，保留它，元数据轨迹里步骤仍能精确配对到自己的调用。
+                item.meta = item.meta.filter { $0.key == "调用ID" || (counts.contains($0.key) && Int($0.value) != nil) }
                 if item.name.hasPrefix("工具 · "), !toolNames.contains(String(item.name.dropFirst(5))) {
                     item.name = "工具 · 未注册"
                 }

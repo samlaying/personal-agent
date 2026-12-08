@@ -10,6 +10,8 @@ struct ScriptedClient: ModelClient {
     enum Step: Sendable {
         case text(String)
         case tool(name: String, arguments: String)
+        /// 指定调用 id 的版本：同名工具多次调用时，验证步骤与调用按 id 精确配对。
+        case toolCall(id: String, name: String, arguments: String)
         case nothing
     }
 
@@ -26,6 +28,9 @@ struct ScriptedClient: ModelClient {
                     continuation.yield(.finish(reason: "stop"))
                 case .tool(let name, let arguments):
                     continuation.yield(.toolCallDelta(index: 0, id: "call_\(name)", name: name, argumentsFragment: arguments))
+                    continuation.yield(.finish(reason: "tool_calls"))
+                case .toolCall(let id, let name, let arguments):
+                    continuation.yield(.toolCallDelta(index: 0, id: id, name: name, argumentsFragment: arguments))
                     continuation.yield(.finish(reason: "tool_calls"))
                 case .nothing:
                     continuation.yield(.finish(reason: "stop"))
@@ -365,5 +370,76 @@ struct AgentTraceTests {
             if case .textDelta(let fragment) = event { answer += fragment }
         }
         #expect(answer == "ok")
+    }
+
+    /// 同名工具一轮里调用多次时，每个「工具 · X」步骤都要对准自己的那次调用，而不是最后一条。
+    @Test func repeatedToolCallsPairStepsById() async throws {
+        let recorder = TraceRecorder(route: "agent", model: "mock-model")
+        let agent = runner(ScriptedClient(steps: [
+            .toolCall(id: "call_a", name: "echo", arguments: "{\"text\":\"第一次\"}"),
+            .toolCall(id: "call_b", name: "echo", arguments: "{\"text\":\"第二次\"}"),
+            .text("回答完成"),
+        ]))
+
+        for await _ in agent.events(for: RunRequest(
+            profile: .makeDefault(), history: [], input: "连读两次", sessionID: "s1", trace: recorder
+        )) {}
+
+        let payload = recorder.finish()
+        let toolSteps = payload.steps.enumerated().filter { $0.element.name == "工具 · echo" }
+        #expect(toolSteps.count == 2)
+        #expect(payload.toolCalls.map(\.id) == ["call_a", "call_b"])
+        #expect(payload.toolCalls.map(\.arguments) == ["{\"text\":\"第一次\"}", "{\"text\":\"第二次\"}"])
+
+        // 每个步骤按 meta 里的调用 ID 找回自己的参数与结果。
+        #expect(toolSteps.map { $0.element.meta["调用ID"] } == ["call_a", "call_b"])
+        let paired = toolSteps.compactMap { payload.toolCall(forStepAt: $0.offset) }
+        #expect(paired.map(\.arguments) == ["{\"text\":\"第一次\"}", "{\"text\":\"第二次\"}"])
+    }
+
+    /// 旧轨迹没有调用 ID：按同名第 n 个真正执行的步骤对位；被拒绝的步骤没有调用记录。
+    @Test func legacyTracePairsStepsByPosition() {
+        let payload = TracePayload(
+            route: "agent", model: "mock-model",
+            steps: [
+                TraceStep(name: "工具 · echo", detail: "a1", status: "成功"),
+                TraceStep(name: "工具 · read", detail: "r1", status: "成功"),
+                TraceStep(name: "工具 · echo", detail: "a2", status: "成功"),
+                TraceStep(name: "工具 · echo", detail: "a3", status: "已拒绝"),
+            ],
+            toolCalls: [
+                TraceToolCall(name: "echo", arguments: "a1", durationMs: 1, outcome: "成功", resultPreview: ""),
+                TraceToolCall(name: "read", arguments: "r1", durationMs: 1, outcome: "成功", resultPreview: ""),
+                TraceToolCall(name: "echo", arguments: "a2", durationMs: 1, outcome: "成功", resultPreview: ""),
+            ]
+        )
+        #expect(payload.toolCall(forStepAt: 0)?.arguments == "a1")
+        #expect(payload.toolCall(forStepAt: 1)?.arguments == "r1")
+        #expect(payload.toolCall(forStepAt: 2)?.arguments == "a2")
+        #expect(payload.toolCall(forStepAt: 3) == nil)
+        // 下标越界、非工具步骤都返回 nil。
+        #expect(payload.toolCall(forStepAt: 99) == nil)
+        #expect(payload.toolCall(forStepAt: 0 - 1) == nil)
+    }
+
+    /// 新轨迹的调用 id 落库要能原样读回；旧轨迹 JSON 没有 id 字段也要能解码。
+    @Test func toolCallIDRoundTripsAndOldJSONStillDecodes() throws {
+        var payload = TracePayload(route: "agent", model: "mock-model")
+        payload.steps = [TraceStep(name: "工具 · echo", detail: "a", meta: ["调用ID": "call_a"])]
+        payload.toolCalls = [TraceToolCall(id: "call_a", name: "echo", arguments: "a",
+                                           durationMs: 1, outcome: "成功", resultPreview: "r")]
+        let restored = try #require(TracePayload.decode(try payload.encoded()))
+        #expect(restored.toolCalls[0].id == "call_a")
+        #expect(restored.toolCall(forStepAt: 0)?.arguments == "a")
+
+        let legacy = """
+        {"route":"agent","model":"mock-model","durationMs":1,"steps":[],"systemSections":[],
+         "messages":[],"toolNames":[],"budget":{},
+         "toolCalls":[{"name":"echo","arguments":"a","durationMs":1,"outcome":"成功","resultPreview":"r"}],
+         "input":"","answer":""}
+        """
+        let old = try #require(TracePayload.decode(legacy))
+        #expect(old.toolCalls[0].id == nil)
+        #expect(old.toolCalls[0].name == "echo")
     }
 }
